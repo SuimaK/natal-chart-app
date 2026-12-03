@@ -719,7 +719,7 @@ svg[aria-label="Плутон"] .pluto { fill: none; stroke: currentColor; stroke
 
 <script>
 "use strict";
-const APP_VERSION = "72";   // номер выпуска: показывается в «Настройках», увеличивать при каждом выпуске
+const APP_VERSION = "73";   // номер выпуска: показывается в «Настройках», увеличивать при каждом выпуске
 /* ---------- Хранение: память браузера + облачная база Claude ----------
    localStorage у опубликованной страницы может пропасть при обновлении версии,
    поэтому карты и настройки дублируются в личное хранилище пользователя (capability db):
@@ -1353,16 +1353,18 @@ function julianToGregorian(y, m, d) {
 /* ---------- Города ---------- */
 let CITIES = null;
 const regionName = (() => { try { const d = new Intl.DisplayNames(["ru"], { type: "region" }); return cc => { try { return d.of(cc) || cc; } catch { return cc; } }; } catch { return cc => cc; } })();
+// «Приморский край, Россия»: область есть у городов бывшего СССР; не повторяем её, если она совпадает с названием (Москва)
+const placeWhere = (c, label = "") => [c.adm && fold(c.adm) !== fold(label) ? c.adm : "", c.cc ? regionName(c.cc) : ""].filter(Boolean).join(", ");
 const fold = s => s.toLocaleLowerCase("ru").replace(/ё/g, "е").replace(/[\s\-–‑]+/g, " ").trim();
 function prepCities(raw) {
   const rows = raw.rows.map(r => {
     const ru = r[1] ? r[1].split("|") : [];
-    return { en: r[0], ru, cc: r[2], lat: r[3], lon: r[4], tz: raw.zones[r[5]], pop: r[6],
+    return { en: r[0], ru, cc: r[2], lat: r[3], lon: r[4], tz: raw.zones[r[5]], pop: r[6], adm: r[7] || "",
       keys: [r[0], ...ru].map(fold) };
   });
   return rows;
 }
-// База городов (0,9 МБ) нужна только при вводе нового места: грузится при первом обращении к полю города
+// База городов (~2,9 МБ, в сжатом виде ~1,2 МБ) нужна только при вводе нового места: грузится при первом обращении к полю города
 let CITIES_P = null;
 function ensureCities() {
   if (!CITIES_P) CITIES_P = fetchData("cities.json").then(raw => { CITIES = prepCities(raw); }).catch(e => { CITIES_P = null; throw e; });
@@ -1809,15 +1811,15 @@ function setTzSel(sel, tz) {
   sel.value = tz;
 }
 function setSelected(c, label) {
-  selected = c ? { label, lat: c.lat, lon: c.lon, tz: c.tz, cc: c.cc } : null;
-  $("chosen").textContent = c ? `${label}, ${regionName(c.cc)} · ${c.lat.toFixed(4)}, ${c.lon.toFixed(4)} · ${c.tz}` : "";
+  selected = c ? { label, lat: c.lat, lon: c.lon, tz: c.tz, cc: c.cc, adm: c.adm } : null;
+  $("chosen").textContent = c ? `${label}, ${placeWhere(c, label)} · ${c.lat.toFixed(4)}, ${c.lon.toFixed(4)} · ${c.tz}` : "";
   if (c) setTzSel($("tz"), c.tz);
 }
 function showSugg(list, q) {
   suggItems = list; suggIdx = -1;
   const ul = $("sugg");
   if (!list.length) { ul.hidden = true; $("place").setAttribute("aria-expanded", "false"); return; }
-  ul.innerHTML = list.map((c, i) => `<li role="option"><button type="button" data-i="${i}">${esc(cityLabel(c, q))}<small>${esc(regionName(c.cc))} · ${c.en} · ${c.tz}</small></button></li>`).join("");
+  ul.innerHTML = list.map((c, i) => `<li role="option"><button type="button" data-i="${i}">${esc(cityLabel(c, q))}<small>${esc(placeWhere(c, cityLabel(c, q)))} · ${c.en} · ${c.tz}</small></button></li>`).join("");
   ul.hidden = false; $("place").setAttribute("aria-expanded", "true");
 }
 function pick(i) {
@@ -1867,7 +1869,7 @@ function readInput() {
       throw new Error(q && suggItems.length ? "Выберите город из списка подсказок под полем «Место рождения»: одноимённых городов бывает несколько."
         : q ? `Город «${q}» не найден. Проверьте название или задайте координаты вручную.` : "Укажите место рождения.");
     }
-    ({ lat, lon } = selected); place = `${selected.label}, ${regionName(selected.cc)}`;
+    ({ lat, lon } = selected); place = `${selected.label}, ${placeWhere(selected, selected.label)}`;
     tz = (tzTouched && $("tz").value) || selected.tz;   // пояс города, если его не меняли вручную
   }
   if (!$("oldstyle").checked && RU_ZONES.has(tz) && (y < 1918 || (y === 1918 && (mo < 2 || (mo === 2 && d < 14)))))
@@ -1997,7 +1999,7 @@ function applyFormState(st) {
   $("name").value = st.name || ""; $("date").value = st.date; $("time").value = st.time || "";
   $("notime").checked = !!st.notime; $("time").disabled = !!st.notime; $("oldstyle").checked = !!st.oldstyle;
   $("place").value = st.place || ""; selected = st.selected || null;
-  $("chosen").textContent = selected ? `${selected.label}, ${regionName(selected.cc)} · ${selected.lat.toFixed(4)}, ${selected.lon.toFixed(4)} · ${selected.tz}` : "";
+  $("chosen").textContent = selected ? `${selected.label}, ${placeWhere(selected, selected.label)} · ${selected.lat.toFixed(4)}, ${selected.lon.toFixed(4)} · ${selected.tz}` : "";
   $("lat").value = st.lat || ""; $("lon").value = st.lon || ""; $("off").value = st.off || "";
   setTzSel($("tz"), (st.selected && !st.tzTouched && st.selected.tz) || st.tz); tzTouched = !!st.tzTouched;
   $("more").open = !!(st.lat || st.off || st.tzTouched);
@@ -3178,7 +3180,7 @@ function cityPicker(inp, ul, onPick) {
   const show = (list, q) => {
     items = list;
     if (!list.length) { ul.hidden = true; inp.setAttribute("aria-expanded", "false"); return; }
-    ul.innerHTML = list.map((c, i) => `<li role="option"><button type="button" data-i="${i}">${esc(cityLabel(c, q))}<small>${esc(regionName(c.cc))} · ${c.en} · ${c.tz}</small></button></li>`).join("");
+    ul.innerHTML = list.map((c, i) => `<li role="option"><button type="button" data-i="${i}">${esc(cityLabel(c, q))}<small>${esc(placeWhere(c, cityLabel(c, q)))} · ${c.en} · ${c.tz}</small></button></li>`).join("");
     ul.hidden = false; inp.setAttribute("aria-expanded", "true");
   };
   inp.addEventListener("input", () => { onPick(null); citySuggest(inp, ul, show); });
@@ -3188,7 +3190,7 @@ function cityPicker(inp, ul, onPick) {
   ul.addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b) return;
     const c = items[+b.dataset.i], label = cityLabel(c, inp.value);
-    inp.value = label; show([], ""); onPick({ label, lat: c.lat, lon: c.lon, tz: c.tz, cc: c.cc });
+    inp.value = label; show([], ""); onPick({ label, lat: c.lat, lon: c.lon, tz: c.tz, cc: c.cc, adm: c.adm });
   });
 }
 async function synFormGo() {
@@ -3270,7 +3272,7 @@ async function lastReturn(kind, target, before) {
   if (jd > before) jd = await solveReturn(kind, target, jd - RET_PERIOD[kind]);
   return jd;
 }
-function retPlaceLine(pl) { return pl ? `${pl.label}${pl.cc ? ", " + regionName(pl.cc) : ""} · ${pl.lat.toFixed(4)}, ${pl.lon.toFixed(4)} · ${pl.tz}` : ""; }
+function retPlaceLine(pl) { return pl ? `${pl.label}${placeWhere(pl, pl.label) ? ", " + placeWhere(pl, pl.label) : ""} · ${pl.lat.toFixed(4)}, ${pl.lon.toFixed(4)} · ${pl.tz}` : ""; }
 let RET_RUN = 0;
 async function runReturn() {
   const kind = MODE, item = loadSaved().find(x => x.id === RET.baseId);
@@ -3299,7 +3301,7 @@ async function runReturn() {
     const w = { y: dd.getUTCFullYear(), mo: dd.getUTCMonth() + 1, d: dd.getUTCDate(), h: dd.getUTCHours(), mi: dd.getUTCMinutes(), s: dd.getUTCSeconds() };
     const label = kind === "solar" ? "Соляр" : "Лунар";
     $("retLbl").textContent = kind === "solar" ? `Соляр ${w.y}` : `Лунар ${["янв","фев","мар","апр","мая","июн","июл","авг","сен","окт","ноя","дек"][w.mo - 1]} ${w.y}`;
-    const ch = chartCore({ name: `${label} ${natal.name || ""}`.trim(), place: `${pl.label}${pl.cc ? ", " + regionName(pl.cc) : ""}`, lat: pl.lat, lon: pl.lon, w, unknown: false, notes: [] },
+    const ch = chartCore({ name: `${label} ${natal.name || ""}`.trim(), place: `${pl.label}${placeWhere(pl, pl.label) ? ", " + placeWhere(pl, pl.label) : ""}`, lat: pl.lat, lon: pl.lon, w, unknown: false, notes: [] },
       { utc, off, tz: pl.tz, dst: false, warnings: [] });
     const u = new Date(utc), us = `${pad(u.getUTCDate())}.${pad(u.getUTCMonth() + 1)}.${u.getUTCFullYear()} ${pad(u.getUTCHours())}:${pad(u.getUTCMinutes())}:${pad(u.getUTCSeconds())}`;
     const bodyName = kind === "solar" ? "Солнце" : "Луна";
@@ -3354,7 +3356,7 @@ function bindPlaceInput(inpId, ulId, chosenId, onPick) {
   const show = (list, q) => {
     items = list;
     if (!list.length) { ul.hidden = true; inp.setAttribute("aria-expanded", "false"); return; }
-    ul.innerHTML = list.map((c, i) => `<li role="option"><button type="button" data-i="${i}">${esc(cityLabel(c, q))}<small>${esc(regionName(c.cc))} · ${c.en} · ${c.tz}</small></button></li>`).join("");
+    ul.innerHTML = list.map((c, i) => `<li role="option"><button type="button" data-i="${i}">${esc(cityLabel(c, q))}<small>${esc(placeWhere(c, cityLabel(c, q)))} · ${c.en} · ${c.tz}</small></button></li>`).join("");
     ul.hidden = false; inp.setAttribute("aria-expanded", "true");
   };
   inp.addEventListener("input", () => { citySuggest(inp, ul, show); });
@@ -3363,7 +3365,7 @@ function bindPlaceInput(inpId, ulId, chosenId, onPick) {
   ul.addEventListener("mousedown", e => e.preventDefault());
   ul.addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b) return;
-    const c = items[+b.dataset.i], label = cityLabel(c, inp.value), pl = { label, lat: c.lat, lon: c.lon, tz: c.tz, cc: c.cc };
+    const c = items[+b.dataset.i], label = cityLabel(c, inp.value), pl = { label, lat: c.lat, lon: c.lon, tz: c.tz, cc: c.cc, adm: c.adm };
     inp.value = label; before = null; $(chosenId).textContent = retPlaceLine(pl); show([], "");
     inp.blur(); onPick(pl);
   });
@@ -3371,7 +3373,7 @@ function bindPlaceInput(inpId, ulId, chosenId, onPick) {
 // Место рождения из сохранённой карты (подставляется, пока место не выбрано)
 function birthPlace(item) {
   const st = item.state, sel = st.selected;
-  if (sel && Number.isFinite(sel.lat)) return { label: sel.label, lat: sel.lat, lon: sel.lon, tz: sel.tz, cc: sel.cc };
+  if (sel && Number.isFinite(sel.lat)) return { label: sel.label, lat: sel.lat, lon: sel.lon, tz: sel.tz, cc: sel.cc, adm: sel.adm };
   if (st.lat && st.lon && st.tz) return { label: st.place || "место рождения", lat: +st.lat, lon: +st.lon, tz: st.tz, cc: "" };
   return null;
 }
